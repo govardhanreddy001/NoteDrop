@@ -12,20 +12,32 @@ The hosted site may run an earlier release. The instructions below describe the 
 
 1. Type a message, drop in files, or do both. Press **Share**.
 2. Choose **Copy code** or **Copy link**. Recipients can follow the link or select **Enter code** and type all six digits, including any leading zeros.
-3. Use **Send** and **Attach files** to add more content. Recipients see updates automatically while the page is visible.
-4. Under **Recipient access**, switch on **Edit messages** to let anyone with access add or edit messages. Uploads and downloads have separate switches. Editing and uploads start off. Downloads start on.
-5. Choose **Close share** to permanently remove the messages and files and end access.
+3. Choose **Preview as recipient** under the code to open the recipient view in another tab. That tab uses the same permissions as everyone else with the link. If you enable editing, changes made in the preview are real.
+4. Keep using **Send** and **Attach files** in the original tab. The code and link stay the same. Visible recipient tabs check for updates every three seconds.
+5. Choose **Close share** and confirm to permanently remove the messages and files and end access.
 
 **Keep the sender tab open** to retain management access. Reloading that tab preserves your session. Closing the browser tab can discard the private key while leaving the share accessible to recipients. The code and recipient link cannot restore management access.
 
 ![Shared messages, attached files, code and recipient permission switches](docs/share.png)
+
+### Recipient access
+
+On phones, tap **Recipient access** below the code to reveal the switches and **Close share**. Changing a switch applies to all recipients, including those who already have the share open.
+
+| Permission | Default | What it allows |
+| --- | --- | --- |
+| Edit messages | Off | Add messages and edit existing ones. Only the creator can delete messages. |
+| Upload files | Off | Add files without renaming, replacing or deleting existing ones. |
+| Download files | On | Download individual files or export all files as a ZIP. |
+
+[View the mobile controls](docs/mobile-controls.png) · [View the recipient screen](docs/recipient.png)
 
 Anyone who knows or guesses a valid code can access the share. Shares created in the app have no automatic expiration. Delete them when you finish, and avoid sharing sensitive information. Older codes with letters still work through the previous-code option.
 
 ## Features
 
 - Message sharing with a copy button and support for multiple file uploads
-- In-browser previews for PDFs, images, and text
+- In-browser PDF, image, and text previews that preserve your unsent message and selected attachments when you go back
 - Search, filtering, sorting, individual downloads, and ZIP export
 - Optional recipient uploads, download controls, storage usage, and download counts
 - Private Supabase Storage, short-lived signed URLs, and server-side permission checks
@@ -101,7 +113,16 @@ npm run build
 npm test
 ```
 
-Tests use PGlite with stand-ins for Supabase storage tables and roles, then run a local production server on port 3317. Run in a clean development copy with no live local spaces. For the browser flow, install Microsoft Edge and set UI_TEST=true before npm test. In PowerShell use `$env:UI_TEST='true'`. Browser tests generate desktop and phone screenshots. These tests do not exercise a hosted Supabase Storage instance or Vercel scheduling.
+Tests use PGlite with stand-ins for Supabase storage tables and roles, then run a local production server on port 3317. Run in a clean development copy with no live local shares. The suite does not exercise hosted Supabase Storage or Vercel scheduling.
+
+For browser checks, install Microsoft Edge and run `UI_TEST=true npm test` on macOS or Linux. In PowerShell, run
+
+```powershell
+$env:UI_TEST = 'true'
+npm.cmd test
+```
+
+The browser tests cover the six-digit code, recipient preview, mobile switches, permission revocation, file previews, ZIP contents and closing a share. The session screenshots are saved in `test-results/`.
 
 ## Operational limits and privacy
 

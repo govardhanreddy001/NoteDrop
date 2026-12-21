@@ -1,5 +1,5 @@
 import { Access, Compose, Messages } from "./session";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useEffectEvent, useRef } from "react";
 import { toast } from "sonner";
 import { zipSync } from "fflate";
 import {
@@ -186,7 +186,8 @@ export default function Dashboard({
       }
     }, "Preparing download…");
   }
-  function inspect(i: Item) {
+  function inspect(i: Item, fromHistory = false) {
+    if (busy) return;
     if (i.kind === "folder") {
       navigate(i.id);
       return;
@@ -198,23 +199,32 @@ export default function Dashboard({
       show("File details");
       return;
     }
-    history.pushState(null, "", location.pathname + "?preview=" + i.id);
     run(async () => {
       const { links } = await call("preview", { id: i.id });
       const blob = await fetchFile(links[i.id]);
       if (group(i) === "Text") write(await blob.text());
+      if (
+        fromHistory &&
+        new URLSearchParams(location.search).get("preview") !== i.id
+      )
+        return;
+      if (!fromHistory)
+        history.pushState(
+          { filePreview: true },
+          "",
+          location.pathname + "?preview=" + i.id,
+        );
       view(URL.createObjectURL(blob));
     }, "Loading preview…");
   }
+  const syncPreview = useEffectEvent(() => {
+    const id = new URLSearchParams(location.search).get("preview");
+    const item = items.find((i) => i.id === id);
+    if (item) inspect(item, true);
+    else view("");
+  });
   useEffect(() => {
-    function sync() {
-      const id = new URLSearchParams(location.search).get("preview");
-      const i = initial.items.find((i) => i.id === id);
-      if (i) {
-        history.replaceState(null, "", location.pathname);
-        inspect(i);
-      } else view("");
-    }
+    const sync = () => syncPreview();
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
@@ -274,13 +284,19 @@ export default function Dashboard({
           {busy}
         </div>
       )}
-      {preview && current ? (
+      {preview && current && (
         <section className="card p-5">
           <div className="flex gap-3 items-center mb-6">
             <button
               aria-label="Back"
               className="icon"
-              onClick={() => history.back()}
+              onClick={() => {
+                if (history.state?.filePreview) history.back();
+                else {
+                  history.replaceState(null, "", location.pathname);
+                  view("");
+                }
+              }}
             >
               <ArrowLeft />
             </button>
@@ -303,168 +319,167 @@ export default function Dashboard({
             />
           )}
         </section>
-      ) : (
-        <>
-          <div className="studioHead">
-            <h1>{admin ? "Your share" : "Shared with you"}</h1>
-            <p>
-              {admin
-                ? "Your code and link stay the same. Use Close share before closing this tab to end access."
-                : "New messages and files appear automatically."}
-            </p>
-          </div>
-          <div className="sessionGrid">
-            <Access s={s} admin={admin} send={call} online={online} />
-            <div className="feed">
-              <Compose s={s} admin={admin} send={call} folder={folder} />
-              <Messages s={s} admin={admin} send={call} />
-              {(admin || items.length > 0) && (
-                <section className="card p-5 library">
-                  <div className="flex flex-wrap gap-2 items-center mb-5">
-                    <h2 className="flex gap-2 grow min-w-0 items-center">
-                      {dir && (
-                        <button
-                          aria-label="Up a folder"
-                          onClick={() => navigate(dir.parent)}
-                        >
-                          <ChevronLeft />
-                        </button>
-                      )}
-                      <span className="truncate">
-                        {q ? "Search results" : dir?.name || "Files"}
-                      </span>
-                    </h2>
-
-                    {admin && (
-                      <>
-                        <Button
-                          variant="outline"
-                          onClick={() => show("New folder")}
-                        >
-                          <FolderPlus />
-                          New folder
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={() => show("Add note")}
-                        >
-                          <FilePlus2 />
-                          Add note
-                        </Button>
-                      </>
+      )}
+      <div hidden={!!preview}>
+        <div className="studioHead">
+          <h1>{admin ? "Your share" : "Shared with you"}</h1>
+          <p>
+            {admin
+              ? "Send more messages and files with the same code and link. Choose Close share to end access."
+              : "New messages and files appear automatically."}
+          </p>
+        </div>
+        <div className="sessionGrid">
+          <Access s={s} admin={admin} send={call} online={online} />
+          <div className="feed">
+            <Compose s={s} admin={admin} send={call} folder={folder} />
+            <Messages s={s} admin={admin} send={call} />
+            {(admin || items.length > 0) && (
+              <section className="card p-5 library">
+                <div className="flex flex-wrap gap-2 items-center mb-5">
+                  <h2 className="flex gap-2 grow min-w-0 items-center">
+                    {dir && (
+                      <button
+                        aria-label="Up a folder"
+                        onClick={() => navigate(dir.parent)}
+                      >
+                        <ChevronLeft />
+                      </button>
                     )}
-                    {download && !!files.length && (
-                      <Button disabled={!files.length} onClick={() => get()}>
-                        <Download />
-                        Download all
+                    <span className="truncate">
+                      {q ? "Search results" : dir?.name || "Files"}
+                    </span>
+                  </h2>
+
+                  {admin && (
+                    <>
+                      <Button
+                        variant="outline"
+                        onClick={() => show("New folder")}
+                      >
+                        <FolderPlus />
+                        New folder
                       </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => show("Add note")}
+                      >
+                        <FilePlus2 />
+                        Add note
+                      </Button>
+                    </>
+                  )}
+                  {download && !!files.length && (
+                    <Button disabled={!files.length} onClick={() => get()}>
+                      <Download />
+                      Download all
+                    </Button>
+                  )}
+                </div>
+                {items.length > 0 && (
+                  <div className="tools flex gap-2 flex-wrap mb-3">
+                    <label className="relative flex-1 min-w-44">
+                      <Search
+                        className="absolute left-3 top-3 text-slate-400"
+                        size={18}
+                      />
+                      <input
+                        className="pl-10"
+                        placeholder="Search all files"
+                        value={q}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                    </label>
+                    <select
+                      aria-label="Filter"
+                      value={filter}
+                      onChange={(e) => filterBy(e.target.value)}
+                    >
+                      {[
+                        "All types",
+                        "Folders",
+                        "PDF",
+                        "Text",
+                        "Images",
+                        "Documents",
+                        "Archives",
+                      ].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Sort"
+                      value={sort}
+                      onChange={(e) => sortBy(e.target.value)}
+                    >
+                      {["Newest", "Name", "Size"].map((v) => (
+                        <option key={v}>{v}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {!visible.length && (
+                  <div className="text-center py-4">
+                    <FolderOpen
+                      className="mx-auto mb-3 text-indigo-400"
+                      size={42}
+                    />
+                    <b>
+                      {q || filter !== "All types"
+                        ? "No matches found"
+                        : "No files here yet"}
+                    </b>
+                    <p>
+                      {q || filter !== "All types"
+                        ? "Try a different search or filter."
+                        : admin || s.uploads
+                          ? "Use Attach files or drop them in the message box."
+                          : "Check back after the creator adds files."}
+                    </p>
+                  </div>
+                )}
+                {visible.map((i) => (
+                  <div key={i.id} className="row">
+                    <FileIcon name={i.name} folder={i.kind === "folder"} />
+                    <button
+                      className="min-w-0 grow text-left truncate hover:text-indigo-600"
+                      onClick={() => inspect(i)}
+                    >
+                      {i.name}
+                      <small>
+                        {i.kind === "folder"
+                          ? "Folder"
+                          : sizes(i.size) +
+                            (admin ? " · " + i.count + " downloads" : "")}
+                        {q ? " · /" + directory(i) : ""}
+                      </small>
+                    </button>
+                    {download && i.kind !== "folder" && downloadButton(i)}
+                    {admin && (
+                      <button
+                        className="icon"
+                        aria-label={"Manage " + i.name}
+                        onClick={() => {
+                          select(i);
+                          show("Manage");
+                        }}
+                      >
+                        <Ellipsis />
+                      </button>
                     )}
                   </div>
-                  {items.length > 0 && (
-                    <div className="tools flex gap-2 flex-wrap mb-3">
-                      <label className="relative flex-1 min-w-44">
-                        <Search
-                          className="absolute left-3 top-3 text-slate-400"
-                          size={18}
-                        />
-                        <input
-                          className="pl-10"
-                          placeholder="Search all files"
-                          value={q}
-                          onChange={(e) => search(e.target.value)}
-                        />
-                      </label>
-                      <select
-                        aria-label="Filter"
-                        value={filter}
-                        onChange={(e) => filterBy(e.target.value)}
-                      >
-                        {[
-                          "All types",
-                          "Folders",
-                          "PDF",
-                          "Text",
-                          "Images",
-                          "Documents",
-                          "Archives",
-                        ].map((v) => (
-                          <option key={v}>{v}</option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label="Sort"
-                        value={sort}
-                        onChange={(e) => sortBy(e.target.value)}
-                      >
-                        {["Newest", "Name", "Size"].map((v) => (
-                          <option key={v}>{v}</option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {!visible.length && (
-                    <div className="text-center py-4">
-                      <FolderOpen
-                        className="mx-auto mb-3 text-indigo-400"
-                        size={42}
-                      />
-                      <b>
-                        {q || filter !== "All types"
-                          ? "No matches found"
-                          : "No files here yet"}
-                      </b>
-                      <p>
-                        {q || filter !== "All types"
-                          ? "Try a different search or filter."
-                          : admin || s.uploads
-                            ? "Use Attach files or drop them in the message box."
-                            : "Check back after the creator adds files."}
-                      </p>
-                    </div>
-                  )}
-                  {visible.map((i) => (
-                    <div key={i.id} className="row">
-                      <FileIcon name={i.name} folder={i.kind === "folder"} />
-                      <button
-                        className="min-w-0 grow text-left truncate hover:text-indigo-600"
-                        onClick={() => inspect(i)}
-                      >
-                        {i.name}
-                        <small>
-                          {i.kind === "folder"
-                            ? "Folder"
-                            : sizes(i.size) +
-                              (admin ? " · " + i.count + " downloads" : "")}
-                          {q ? " · /" + directory(i) : ""}
-                        </small>
-                      </button>
-                      {download && i.kind !== "folder" && downloadButton(i)}
-                      {admin && (
-                        <button
-                          className="icon"
-                          aria-label={"Manage " + i.name}
-                          onClick={() => {
-                            select(i);
-                            show("Manage");
-                          }}
-                        >
-                          <Ellipsis />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  {admin && files.length > 0 && (
-                    <small className="block mt-3">
-                      {sizes(used)} of {sizes(quota)} used ·{" "}
-                      {files.reduce((sum, f) => sum + f.count, 0)} downloads
-                    </small>
-                  )}
-                </section>
-              )}
-            </div>
+                ))}
+                {admin && files.length > 0 && (
+                  <small className="block mt-3">
+                    {sizes(used)} of {sizes(quota)} used ·{" "}
+                    {files.reduce((sum, f) => sum + f.count, 0)} downloads
+                  </small>
+                )}
+              </section>
+            )}
           </div>
-        </>
-      )}
+        </div>
+      </div>
       {modal && (
         <Modal title={modal} close={() => show("")}>
           {modal === "Manage" || modal === "File details" ? (

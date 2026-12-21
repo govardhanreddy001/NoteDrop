@@ -14,6 +14,8 @@ import {
   Power,
   ShieldCheck,
   ArrowUpRight,
+  Eye,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { type Space, type Message, sizes, formats } from "../lib/model";
@@ -69,6 +71,7 @@ export function Access({
   online: boolean;
 }) {
   const [closing, close] = useState(false),
+    [expanded, expand] = useState(false),
     [saving, wait] = useState(false);
   async function change(k: "editing" | "uploads" | "downloads") {
     wait(true);
@@ -100,55 +103,83 @@ export function Access({
           <CopyButton value={s.code} label="Copy code" />
           <CopyButton value={url} label="Copy link" />
         </div>
-      </section>
-      <section className="card rights">
-        <h2>
-          <ShieldCheck />
-          Recipient access
-        </h2>
-        {admin ? (
-          <>
-            {(
-              [
-                ["editing", "Edit messages", MessageSquareText],
-                ["uploads", "Upload files", Files],
-                ["downloads", "Download files", Download],
-              ] as const
-            ).map(([k, label, Icon]) => (
-              <button
-                key={k}
-                disabled={saving}
-                role="switch"
-                aria-checked={s[k]}
-                onClick={() => change(k)}
-              >
-                <Icon />
-                {label}
-                <span />
-              </button>
-            ))}
-            <p>
-              {s.editing
-                ? "Anyone with the code or link can add and edit messages. Only you can delete them."
-                : "Only you can add or edit messages."}
-            </p>
-          </>
-        ) : (
-          <p>
-            {s.editing
-              ? "You can add and edit messages."
-              : "Messages are read-only."}{" "}
-            {s.uploads ? "You can upload files." : ""}{" "}
-            {s.downloads ? "Downloads are on." : "Downloads are off."}
-          </p>
+        {admin && (
+          <a
+            className="previewAs"
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Eye />
+            Preview as recipient
+            <ArrowUpRight />
+          </a>
         )}
       </section>
-      {admin && (
-        <button className="end" onClick={() => close(true)}>
-          <Power />
-          Close share
+      <div className={"accessOptions" + (expanded ? " expanded" : "")}>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="accessDetails"
+          className="accessSummary"
+          onClick={() => expand(!expanded)}
+        >
+          <ShieldCheck />
+          Recipient access
+          <small>{s.editing ? "Editing on" : "Editing off"}</small>
+          <ChevronDown />
         </button>
-      )}
+        <div id="accessDetails">
+          <section className="card rights">
+            <h2>
+              <ShieldCheck />
+              Recipient access
+            </h2>
+            {admin ? (
+              <>
+                {(
+                  [
+                    ["editing", "Edit messages", MessageSquareText],
+                    ["uploads", "Upload files", Files],
+                    ["downloads", "Download files", Download],
+                  ] as const
+                ).map(([k, label, Icon]) => (
+                  <button
+                    key={k}
+                    disabled={saving}
+                    role="switch"
+                    aria-checked={s[k]}
+                    onClick={() => change(k)}
+                  >
+                    <Icon />
+                    {label}
+                    <span />
+                  </button>
+                ))}
+                <p>
+                  {s.editing
+                    ? "Anyone with the code or link can add and edit messages. Only you can delete them."
+                    : "Only you can add or edit messages."}
+                </p>
+              </>
+            ) : (
+              <p>
+                {s.editing
+                  ? "You can add and edit messages."
+                  : "Messages are read-only."}{" "}
+                {s.uploads ? "You can upload files." : ""}{" "}
+                {s.downloads ? "Downloads are on." : "Downloads are off."}
+              </p>
+            )}
+          </section>
+          {admin && (
+            <button className="end" onClick={() => close(true)}>
+              <Power />
+              Close share
+            </button>
+          )}
+        </div>
+      </div>
       {closing && (
         <Modal title="Close this share?" close={() => close(false)}>
           <p>

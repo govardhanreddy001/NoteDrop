@@ -765,6 +765,29 @@ input.code:not([type]) {
 .copyBtn:hover {
   filter: brightness(0.96);
 }
+.previewAs,
+.accessSummary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.previewAs {
+  margin: 18px auto 0;
+  color: #4f46e5;
+}
+.previewAs:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.accessSummary {
+  display: none;
+}
+.accessOptions .end {
+  margin: 13px auto 0;
+}
 .offline {
   color: #92400e;
   background: #fef3c7;
@@ -938,6 +961,43 @@ input.code:not([type]) {
   }
 }
 @media (max-width: 760px) {
+  .accessOptions {
+    order: 1;
+    width: 100%;
+    background: white;
+    border-radius: 16px;
+    border: 1px solid #e1e6f1;
+  }
+  .accessSummary {
+    display: flex;
+    width: 100%;
+    padding: 15px;
+    font-size: 14px;
+  }
+  .accessSummary small {
+    margin-left: auto;
+    color: #475569;
+  }
+  .accessSummary svg:first-child {
+    color: #4f46e5;
+  }
+  .expanded .accessSummary svg:last-child {
+    transform: rotate(180deg);
+  }
+  .accessOptions:not(.expanded) #accessDetails {
+    display: none;
+  }
+  .accessOptions .rights {
+    border: 0;
+    box-shadow: none;
+    padding: 0 16px 12px;
+  }
+  .accessOptions .rights h2 {
+    display: none;
+  }
+  .accessOptions .end {
+    margin: 0 auto 10px;
+  }
   .sessionGrid {
     display: flex;
     flex-direction: column;

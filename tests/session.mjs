@@ -39,6 +39,16 @@ try {
   );
   assert.equal(await owner.locator(".roleTag").innerText(), "User");
   assert.equal(await owner.locator("article b").innerText(), "User");
+  const tab = owner.context().waitForEvent("page");
+  await owner.getByRole("link", { name: "Preview as recipient" }).click();
+  const view = await tab;
+  await see(view, msg);
+  assert.equal(view.url(), url);
+  assert.equal(await view.locator(".roleTag").innerText(), "Recipient");
+  assert.equal(await view.getByRole("switch").count(), 0);
+  assert.equal(await view.evaluate(() => window.opener === null), true);
+  assert.equal(await view.getByLabel("New message").count(), 0);
+  await view.close();
   await guest.goto(url);
   await see(guest, msg);
   assert.equal(await guest.getByLabel("New message").count(), 0);
@@ -69,6 +79,27 @@ try {
     await guest.locator("article a").getAttribute("href"),
     "https://www.nasa.gov/",
   );
+  const draft = owner.getByLabel("New message");
+  await draft.fill("Keep this draft");
+  await owner
+    .getByLabel("Attach files")
+    .setInputFiles("public/samples/Study Materials.zip");
+  await owner
+    .getByRole("button", { name: /^Design Mockup.png/ })
+    .first()
+    .click();
+  await owner.getByRole("img", { name: "Design Mockup.png" }).waitFor();
+  await click(owner, "Back");
+  await draft.waitFor();
+  await owner.goForward();
+  await owner.getByRole("img", { name: "Design Mockup.png" }).waitFor();
+  await click(owner, "Back");
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(), "Keep this draft");
+  assert(await button(owner, "Remove Study Materials.zip").isVisible());
+  console.log(
+    "Draft and attachment preserved across file preview and browser navigation",
+  );
   await owner.reload();
   await see(owner, msg);
   assert.equal(await readCode(), code);
@@ -78,6 +109,35 @@ try {
   await owner.waitForTimeout(650);
   await owner.screenshot({ path: "test-results/owner.png", fullPage: true });
   await guest.screenshot({ path: "test-results/guest.png", fullPage: true });
+  await owner.setViewportSize({ width: 375, height: 840 });
+  assert(await toggle("Edit messages").isHidden());
+  await owner.locator(".accessSummary").click();
+  assert(await toggle("Edit messages").isVisible());
+  assert.equal(
+    await toggle("Edit messages").getAttribute("aria-checked"),
+    "false",
+  );
+  assert.equal(
+    await toggle("Upload files").getAttribute("aria-checked"),
+    "false",
+  );
+  assert.equal(
+    await toggle("Download files").getAttribute("aria-checked"),
+    "true",
+  );
+  await click(owner, "Close share");
+  await click(owner, "Cancel");
+  assert.equal(await readCode(), code);
+  await owner.screenshot({
+    path: "test-results/mobile-controls.png",
+    fullPage: true,
+  });
+  assert(
+    await owner.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await owner.setViewportSize({ width: 1360, height: 970 });
   console.log(
     "Live updates, file append, same code on reload and return passed",
   );

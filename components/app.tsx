@@ -2,12 +2,10 @@
 import { useEffect, useState, useRef } from "react";
 import {
   Send,
-  Copy,
   ArrowRight,
   KeyRound,
   X,
   ShieldCheck,
-  CheckCircle2,
   Paperclip,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,20 +15,29 @@ import { Button } from "./ui/button";
 import { type Space, max, formats, ext, sizes } from "../lib/model";
 import { motion } from "framer-motion";
 import Dashboard from "./dashboard";
-export type Auth = { admin?: string; key?: string; code?: string };
+export type Auth = {
+  admin?: string;
+  key?: string;
+  code?: string;
+  shareId?: string;
+};
 export type Result = {
   space: Space;
   key?: string;
   links: Record<string, string>;
 };
-export async function api(data: object, file?: File): Promise<Result> {
+export async function api(
+  data: object,
+  file?: File,
+  poll = false,
+): Promise<Result> {
   const f = new FormData();
   f.set("data", JSON.stringify(data));
   if (file) f.set("file", file);
   const res = await fetch("/api", {
     method: "POST",
     body: f,
-    headers: { "x-notedrop": "1" },
+    headers: { "x-notedrop": "1", ...(poll ? { "x-notedrop-poll": "1" } : {}) },
   });
   const result = await res
     .json()
@@ -83,56 +90,6 @@ export function Modal({
     </Dialog.Root>
   );
 }
-export function Settings({ space }: { space?: Space }) {
-  const date = space?.expires ? new Date(space.expires) : null;
-  return (
-    <>
-      <label>
-        Title
-        <input
-          name="title"
-          placeholder="e.g. Biology study group"
-          required
-          maxLength={80}
-          defaultValue={space?.title}
-        />
-      </label>
-      <label>
-        Message
-        <textarea
-          name="description"
-          rows={2}
-          maxLength={50000}
-          placeholder="Type a note or message"
-          defaultValue={space?.description}
-        />
-      </label>
-
-      <label className="check">
-        <input
-          name="downloads"
-          type="checkbox"
-          defaultChecked={space?.downloads ?? true}
-        />
-        Allow downloads
-      </label>
-      <label className="check">
-        <input name="uploads" type="checkbox" defaultChecked={space?.uploads} />
-        Allow recipients to upload files
-      </label>
-    </>
-  );
-}
-export function settings(f: FormData) {
-  const date = String(f.get("expires") || "");
-  return {
-    title: f.get("title"),
-    description: f.get("description"),
-    downloads: f.has("downloads"),
-    uploads: f.has("uploads"),
-    expires: date ? new Date(date).toISOString() : null,
-  };
-}
 export default function App() {
   const [route, setRoute] = useState("loading"),
     [legacy, setLegacy] = useState(false),
@@ -141,36 +98,58 @@ export default function App() {
     [files, setFiles] = useState<File[]>([]),
     [busy, setBusy] = useState(""),
     [space, setSpace] = useState<Space>(),
-    [auth, setAuth] = useState<Auth>({}),
-    [fresh, setFresh] = useState(false);
+    [auth, setAuth] = useState<Auth>({});
   const once = useRef(false);
   useEffect(() => {
     if (once.current) return;
     once.current = true;
-    const [, page, id] = location.pathname.split("/");
+    let [, page, id, shareId] = location.pathname.split("/");
+    const active = sessionStorage.getItem("active");
+    if (!page && active && sessionStorage.getItem("key:" + active)) {
+      page = "admin";
+      id = active;
+      history.replaceState(null, "", "/admin/" + active);
+    }
     if (page === "s" || page === "admin") {
       const admin = page === "admin";
       const key =
         location.hash.slice(1) || sessionStorage.getItem("key:" + id) || "";
-      const a = admin ? { admin: id, key } : { code: id };
+      const a = admin ? { admin: id, key } : { code: id, shareId };
       if (admin && location.hash)
         history.replaceState(null, "", location.pathname);
       setAuth(a);
       api({ ...a, action: "get" })
         .then(({ space }) => {
-          if (admin) sessionStorage.setItem("key:" + id, key);
+          if (admin) {
+            sessionStorage.setItem("key:" + id, key);
+            sessionStorage.setItem("active", id);
+          }
+          if (!admin) {
+            setAuth({ ...a, shareId: space.id });
+            history.replaceState(
+              null,
+              "",
+              "/s/" + space.code + "/" + space.id + location.search,
+            );
+          }
           setSpace(space);
           setRoute("space");
         })
-        .catch((e) =>
+        .catch((e) => {
+          if (admin && e.status === 404 && active === id) {
+            sessionStorage.removeItem("active");
+            sessionStorage.removeItem("key:" + id);
+            location.replace("/");
+            return;
+          }
           setRoute(
             e.status === 403
               ? "key"
               : e.status === 404 || e.status === 400
                 ? "expired"
                 : "retry",
-          ),
-        );
+          );
+        });
     } else setRoute(page === "access" ? "access" : "home");
   }, []);
 
@@ -209,20 +188,25 @@ export default function App() {
         },
       });
       a = { admin: out.space.id, key: out.key! };
+      sessionStorage.setItem("key:" + a.admin, a.key!);
+      sessionStorage.setItem("active", a.admin!);
       let latest = out.space;
       for (const [i, file] of files.entries()) {
         setBusy("Uploading " + (i + 1) + " of " + files.length);
         latest = (await api({ ...a, action: "upload" }, file)).space;
       }
-      try {
-        sessionStorage.setItem("key:" + a.admin, a.key!);
-      } catch {}
+
       setAuth(a);
       setSpace(latest);
-      setRoute("done");
+      history.replaceState(null, "", "/admin/" + a.admin);
+      setRoute("space");
       window.scrollTo(0, 0);
     } catch (e) {
-      if (a) await api({ ...a, action: "destroy" }).catch(() => {});
+      if (a) {
+        await api({ ...a, action: "destroy" }).catch(() => {});
+        sessionStorage.removeItem("key:" + a.admin);
+        sessionStorage.removeItem("active");
+      }
       fail((e as Error).message);
     } finally {
       setBusy("");
@@ -236,31 +220,38 @@ export default function App() {
             <img alt="" src="/icon.svg" />
             Note<span>Drop</span>
           </a>
-          <Button
-            variant="outline"
-            disabled={!!busy}
-            onClick={() => {
-              fail("");
-              setRoute(route === "home" ? "access" : "home");
-              if (route !== "home" && route !== "access") {
-                write("");
-                setFiles([]);
-              }
-              history.replaceState(null, "", "/");
-            }}
-          >
-            {route === "home" ? (
-              <>
-                <KeyRound />
-                Enter code
-              </>
-            ) : (
-              <>
-                <Send />
-                Share
-              </>
-            )}
-          </Button>
+          {route === "space" ? (
+            <span className="roleTag">
+              <ShieldCheck size={17} />
+              {auth.admin ? "User" : "Recipient"}
+            </span>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={!!busy}
+              onClick={() => {
+                fail("");
+                setRoute(route === "home" ? "access" : "home");
+                if (route !== "home" && route !== "access") {
+                  write("");
+                  setFiles([]);
+                }
+                history.replaceState(null, "", "/");
+              }}
+            >
+              {route === "home" ? (
+                <>
+                  <KeyRound />
+                  Enter code
+                </>
+              ) : (
+                <>
+                  <Send />
+                  Share
+                </>
+              )}
+            </Button>
+          )}
         </nav>
       </header>
       {route === "home" ? (
@@ -281,7 +272,7 @@ export default function App() {
               </svg>
             </span>
           </h1>
-          <p>Share a message, notes, or files with a simple code.</p>
+          <p>Share messages and files with one code or link.</p>
           <form
             className="card compose"
             onSubmit={(e) => {
@@ -330,40 +321,12 @@ export default function App() {
           <div className="trust">
             <span>
               <ShieldCheck color="#10b981" />
-              Anyone with the code can view what you share.
+              Editing is off until you enable it.
             </span>
           </div>
         </motion.main>
-      ) : route === "done" && space ? (
-        <main className="panel card text-center grid gap-5">
-          <CheckCircle2 size={42} className="mx-auto text-emerald-500" />
-          <h2>Your share code</h2>
-          <output className="code select-all rounded-xl bg-indigo-50 p-5">
-            {space.code}
-          </output>
-          <Button
-            onClick={() =>
-              navigator.clipboard
-                .writeText(space.code)
-                .then(() => toast.success("Code copied"))
-                .catch(() => toast.error("Select the code to copy it"))
-            }
-          >
-            <Copy />
-            Copy code
-          </Button>
-          <button
-            className="text-slate-500"
-            onClick={() => {
-              history.replaceState(null, "", "/admin/" + space.id);
-              setRoute("space");
-            }}
-          >
-            Manage
-          </button>
-        </main>
       ) : route === "space" && space ? (
-        <Dashboard key={space.id} initial={space} auth={auth} fresh={fresh} />
+        <Dashboard key={space.id} initial={space} auth={auth} />
       ) : route === "loading" ? (
         <main className="panel card animate-pulse h-72" />
       ) : (

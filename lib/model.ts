@@ -8,7 +8,17 @@ export type Item = {
   count: number;
   blob: string;
 };
+export type Message = {
+  id: string;
+  body: string;
+  time: number;
+  revision: number;
+  author: "Owner" | "Guest";
+  editedBy?: "Owner" | "Guest";
+};
 export type Space = {
+  messages: Message[];
+  editing: boolean;
   id: string;
   code: string;
   title: string;

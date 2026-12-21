@@ -12,6 +12,20 @@ grant usage on schema storage to service_role;
 grant select on storage.objects to service_role;
 `);
   await db.exec(readFileSync("supabase/schema.sql", "utf8"));
+  const upgrade = readFileSync("supabase/upgrade-shares.sql", "utf8");
+  await db.exec(`alter table public.spaces drop column messages,drop column editing;
+    insert into public.spaces values(gen_random_uuid(),'000007','hash','Earlier','Keep me',null,true,false,'[]',1);`);
+  await db.exec(upgrade);
+  await db.exec(upgrade);
+  assert.deepEqual(
+    (
+      await db.query(
+        "select description,editing,messages from public.spaces where code='000007'",
+      )
+    ).rows,
+    [{ description: "Keep me", editing: false, messages: [] }],
+  );
+  await db.exec("delete from public.spaces where code='000007'");
   assert.equal(
     (await db.query("select public from storage.buckets")).rows[0].public,
     false,

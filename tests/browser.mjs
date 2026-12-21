@@ -82,10 +82,11 @@ try {
           : "Code-only message round trip passed",
       );
     } finally {
-      await click(sender, "Manage");
-      await click(sender, "Settings");
-      await click(sender, "Delete space");
-      await click(sender, "Delete space");
+      await click(sender, "Close share");
+      await sender
+        .getByRole("dialog")
+        .getByRole("button", { name: "Close share" })
+        .click();
       await sender.locator(".compose").waitFor();
       console.log("Cleaned up test data");
     }

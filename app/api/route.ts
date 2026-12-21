@@ -10,6 +10,7 @@ import {
   check,
   client,
   find,
+  currentVersion,
   limit,
   hash,
   save,
@@ -118,12 +119,16 @@ export async function POST(req: Request) {
       req.headers.get("x-notedrop") === "1" &&
         Number(req.headers.get("content-length")) <= max + 50000,
     );
-    await limit(db, req, "all", 120);
+    const polling = req.headers.get("x-notedrop-poll") === "1";
+    if (polling) await limit(db, req, "poll", 1200);
+    else await limit(db, req, "all", 120);
     if (!db) await sweep(db);
     const form = await req.formData();
     const d = z
       .object({
         action: z.string(),
+        shareId: z.string().uuid().optional(),
+        version: z.number().int().positive().optional(),
         admin: z.string().uuid().optional(),
         key: z.string().max(100).optional(),
         code: z
@@ -132,12 +137,43 @@ export async function POST(req: Request) {
           .optional(),
         settings: settings.optional(),
         id: z.string().optional(),
+        revision: z.number().int().optional(),
+        permissions: z
+          .object({
+            editing: z.boolean(),
+            uploads: z.boolean(),
+            downloads: z.boolean(),
+          })
+          .partial()
+          .strict()
+          .optional(),
         name: filename.optional(),
         parent: z.string().default(""),
         text: z.string().max(100000).optional(),
       })
       .parse(JSON.parse(String(form.get("data"))));
     const a = d.action;
+    if (!d.admin && a !== "create")
+      await limit(db, req, "invalid", 14, 300, true);
+    if (polling) {
+      check(
+        a === "get" &&
+          d.shareId &&
+          d.version &&
+          (!d.admin || d.admin === d.shareId),
+      );
+      const version = await currentVersion(
+        db,
+        d.shareId,
+        d.admin ? hash(d.key || "") : undefined,
+        d.code,
+      ).catch(async (e) => {
+        if (!d.admin && e instanceof Failure && e.status === 404)
+          await limit(db, req, "invalid", 15, 300);
+        throw e;
+      });
+      if (version === d.version) return json({ unchanged: true });
+    }
     if (a === "create") {
       await limit(db, req, "create", 15, 3600);
       const key = randomBytes(32).toString("base64url");
@@ -147,13 +183,24 @@ export async function POST(req: Request) {
         code: "",
         admin_hash: hash(key),
         items: [],
+        editing: false,
+        messages: [],
         version: 0,
       };
+      if (r.description.trim()) {
+        r.messages.push({
+          id: randomUUID(),
+          time: Date.now(),
+          body: r.description,
+          revision: 1,
+          author: "Owner",
+        });
+        r.description = "";
+      }
       await assignCode(db, r);
       return json({ space: present(r), key });
     }
     check(d.admin || d.code);
-    if (!d.admin) await limit(db, req, "invalid", 14, 300, true);
     const r = await find(db, d.admin ? "id" : "code", d.admin || d.code!).catch(
       async (e) => {
         if (!d.admin && e instanceof Failure && e.status === 404)
@@ -162,6 +209,7 @@ export async function POST(req: Request) {
       },
     );
     const admin = !!d.admin;
+    check(!d.shareId || d.shareId === r.id, "Share unavailable", 404);
     if (admin)
       check(
         timingSafeEqual(
@@ -172,6 +220,58 @@ export async function POST(req: Request) {
         403,
       );
     if (a === "get") return json({ space: present(r) });
+    if (a === "permissions") {
+      check(admin, "Only the creator can change access", 403);
+      check(d.permissions && Object.keys(d.permissions).length === 1);
+      Object.assign(r, d.permissions);
+      await save(db, r);
+      return json({ space: present(r) });
+    }
+    if (["post", "edit", "removeMessage"].includes(a)) {
+      check(
+        admin || (r.editing && a !== "removeMessage"),
+        "Message editing is off",
+        403,
+      );
+      const who = admin ? "Owner" : "Guest";
+      const body = d.text ?? "";
+      if (a !== "removeMessage")
+        check(
+          body.trim() && body.length <= 50000,
+          "Enter up to 50,000 characters",
+        );
+      if (a === "post") {
+        check(r.messages.length < 200, "This share has reached 200 messages.");
+        r.messages.push({
+          id: randomUUID(),
+          body,
+          time: Date.now(),
+          revision: 1,
+          author: who,
+        });
+      } else {
+        const msg = r.messages.find((m) => m.id === d.id);
+        check(msg, "Message removed", 409);
+        check(
+          d.revision === msg.revision,
+          "This message changed. Reopen it to edit the latest version.",
+          409,
+        );
+        if (a === "removeMessage")
+          r.messages = r.messages.filter((m) => m.id !== d.id);
+        else {
+          msg.body = body;
+          msg.revision++;
+          msg.editedBy = who;
+        }
+      }
+      check(
+        Buffer.byteLength(JSON.stringify(r.messages)) <= 1_000_000,
+        "Message storage full. Remove older messages first.",
+      );
+      await save(db, r);
+      return json({ space: present(r) });
+    }
     const item = r.items.find((i) => i.id === d.id);
     const path = (i: Item) => r.id + "/" + i.blob;
     if (["preview", "download", "zip"].includes(a)) {

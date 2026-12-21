@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,7 @@ const port = 3317,
 const server = spawn(
   process.execPath,
   [
-    "node_modules/next/dist/bin/next",
+    createRequire(import.meta.url).resolve("next/dist/bin/next"),
     "start",
     "-H",
     "127.0.0.1",
@@ -25,14 +26,14 @@ const server = spawn(
     },
   },
 );
-async function post(action, data = {}, file, status = 200) {
+async function post(action, data = {}, file, status = 200, poll = false) {
   const body = new FormData();
   body.set("data", JSON.stringify({ action, ...data }));
   if (file) body.set("file", file);
   const r = await fetch(base + "/api", {
     method: "POST",
     body,
-    headers: { "x-notedrop": "1" },
+    headers: { "x-notedrop": "1", ...(poll ? { "x-notedrop-poll": "1" } : {}) },
   });
   const out = await r.json();
   assert.equal(r.status, status, action + ": " + JSON.stringify(out));
@@ -57,6 +58,40 @@ try {
     guest = { code: space.code };
   assert.match(space.code, /^[0-9]{6}$/);
   assert(!("admin_hash" in space));
+  assert.equal(space.editing, false);
+  assert.deepEqual(
+    await post(
+      "get",
+      { ...guest, shareId: space.id, version: space.version },
+      null,
+      200,
+      true,
+    ),
+    { unchanged: true },
+  );
+  await post("get", { ...guest, shareId: randomUUID() }, null, 404);
+  await post("post", { ...guest, text: "denied" }, null, 403);
+  await post(
+    "permissions",
+    { ...guest, permissions: { editing: true } },
+    null,
+    403,
+  );
+  await post("permissions", { ...auth, permissions: { editing: true } });
+  const message = (await post("post", { ...guest, text: "first" })).space
+    .messages[0];
+  const edit = { ...guest, text: "updated", revision: 1, id: message.id };
+  await post("edit", edit);
+  await post("edit", edit, null, 409);
+  await post("removeMessage", { ...edit, revision: 2 }, null, 403);
+  const permissions = (
+    await post("permissions", { ...auth, permissions: { uploads: true } })
+  ).space;
+  assert(permissions.editing && permissions.uploads && !permissions.downloads);
+  await post("permissions", { ...auth, permissions: { uploads: false } });
+  await post("permissions", { ...auth, permissions: { editing: false } });
+  await post("edit", { ...edit, revision: 2 }, null, 403);
+  await post("removeMessage", { ...auth, id: message.id, revision: 2 });
   await post("get", { ...auth, key: "wrong" }, null, 403);
   await post("settings", { ...guest, settings }, null, 403);
   const file = new File(["First"], "one.txt");
@@ -118,9 +153,28 @@ try {
   });
   await delay(1600);
   await post("get", { code: temp.space.code }, null, 404);
-  if (process.env.UI_TEST) await import("./browser.mjs");
-  for (let n = 0; n < 13; n++) await post("get", { code: "000000" }, null, 404);
-  await post("get", { code: "000000" }, null, 429);
+  if (process.env.UI_TEST) {
+    process.env.TEST_URL = base;
+    await import("./browser.mjs");
+    await import("./session.mjs");
+  }
+  // Closed shares may have already consumed a few attempts in the browser.
+  let blocked = false;
+  for (let n = 0; n < 16; n++) {
+    const body = new FormData();
+    body.set("data", JSON.stringify({ action: "get", code: "AAAAA0" }));
+    const res = await fetch(base + "/api", {
+      method: "POST",
+      headers: { "x-notedrop": "1" },
+      body,
+    });
+    if (res.status === 429) {
+      blocked = true;
+      break;
+    }
+    assert.equal(res.status, 404);
+  }
+  assert(blocked);
   console.log("API workflow passed");
 } finally {
   server.kill();

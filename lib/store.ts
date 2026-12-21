@@ -65,6 +65,35 @@ function write(data: Row[]) {
 }
 export const expired = (r: Row) =>
   r.expires && Date.parse(r.expires) <= Date.now();
+// Poll only the version and expiry. Match both credentials so a recycled
+// six-digit code cannot reconnect an open tab to an unrelated share.
+export async function currentVersion(
+  db: DB,
+  id: string,
+  adminHash: string | undefined,
+  code: string | undefined,
+) {
+  const field = adminHash ? "admin_hash" : "code";
+  const value = adminHash || code;
+  check(value);
+  const row = db
+    ? (
+        await db
+          .from("spaces")
+          .select("version,expires")
+          .eq("id", id)
+          .eq(field, value)
+          .maybeSingle()
+          .throwOnError()
+      ).data
+    : rows().find((r) => r.id === id && r[field] === value);
+  check(
+    row && (!row.expires || Date.parse(row.expires) > Date.now()),
+    "Share unavailable",
+    404,
+  );
+  return row.version;
+}
 export async function find(
   db: DB,
   field: "id" | "code",
@@ -81,7 +110,21 @@ export async function find(
       ).data
     : rows().find((r) => r[field] === value);
   check(row && !expired(row), "Space unavailable", 404);
-  return row as Row;
+  const result = row as Row;
+  result.messages ??= [];
+  result.editing ??= false;
+  // Also handle shares created by older clients during a rolling upgrade.
+  if (result.description && !result.messages.length) {
+    result.messages.push({
+      id: result.id,
+      body: result.description,
+      time: 0,
+      revision: 1,
+      author: "Owner",
+    });
+    result.description = "";
+  }
+  return result;
 }
 export async function save(db: DB, row: Row, remove = false) {
   const prev = row.version++;

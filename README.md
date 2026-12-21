@@ -1,18 +1,24 @@
 # NoteDrop
 
-Share a message, study notes, or files with a **six-digit code**. Senders and recipients can use NoteDrop without an account.
+Share messages, study notes, links, and files with **one six-digit code or a link**. Keep adding content to the same share without creating an account.
 
 [Open NoteDrop](https://notedrop-six.vercel.app) · [Run locally](#run-locally) · [Deploy with Supabase and Vercel](#deploy-with-supabase-and-vercel)
+
+The hosted site may run an earlier release. The instructions below describe the code on this branch.
 
 ![NoteDrop home page with a message field, file drop area, and Share button](docs/notedrop.png)
 
 ## Share and receive
 
 1. Type a message, drop in files, or do both. Press **Share**.
-2. Send the six digits to the recipient. Keep any leading zeros.
-3. The recipient opens NoteDrop, selects **Enter code**, and types the digits to read the message or access the files.
+2. Choose **Copy code** or **Copy link**. Recipients can follow the link or select **Enter code** and type all six digits, including any leading zeros.
+3. Use **Send** and **Attach files** to add more content. Recipients see updates automatically while the page is visible.
+4. Under **Recipient access**, switch on **Edit messages** to let anyone with access add or edit messages. Uploads and downloads have separate switches. Editing and uploads start off. Downloads start on.
+5. Choose **Close share** to permanently remove the messages and files and end access.
 
-**Keep the sender tab open** if you want to manage the share. Choose **Manage** on the result screen to edit content, organize files into folders, change permissions, regenerate the code, or delete the share. The private admin key stays in that browser session. The six-digit code alone cannot restore admin access.
+**Keep the sender tab open** to retain management access. Reloading that tab preserves your session. Closing the browser tab can discard the private key while leaving the share accessible to recipients. The code and recipient link cannot restore management access.
+
+![Shared messages, attached files, code and recipient permission switches](docs/share.png)
 
 Anyone who knows or guesses a valid code can access the share. Shares created in the app have no automatic expiration. Delete them when you finish, and avoid sharing sensitive information. Older codes with letters still work through the previous-code option.
 
@@ -52,6 +58,8 @@ Local mode uses a private .data directory, a single server process and in-memory
 
 ## Deploy with Supabase and Vercel
 
+**Upgrading an existing installation?** Run [supabase/upgrade-shares.sql](supabase/upgrade-shares.sql) before updating the application. This adds message history and editing permissions without replacing the existing tables. Older messages are read from the original description field and converted on the next write. Skip the fresh database setup in step 1.
+
 1. Create a dedicated Supabase project. Open SQL Editor and run [supabase/schema.sql](supabase/schema.sql) once as the project owner. It creates spaces, throttles, server-only functions and the private notedrop storage bucket. Confirm the storage project limit permits 4 MiB files. Check there are no broad user policies granting access to this bucket.
 2. Copy the project URL and the server-side secret or service_role key from Supabase. Use a separate staging project for previews. Keep these secrets out of the repository, client code and logs.
 3. For a new deployment, import the repository into Vercel. Choose the folder containing package.json as the root, select Next.js, and use npm ci and npm run build. Use Node.js 22 or 24.
@@ -68,7 +76,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 ```
 
 5. Deploy. Check that the production domain is accessible to recipients without a Vercel login. [vercel.json](vercel.json) schedules GET /api/cleanup daily at 03:00 UTC. Vercel [sends the cron secret](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs) in the Authorization header. Redeploy after changing environment variables.
-6. Verify in staging before launch. Share a message with PDF and image files and enter the code in a private window. Check the note preview, individual downloads and ZIP. Turn off downloads and enable uploads, refresh the recipient view, then test again. Rotate the code and confirm the old code fails. Verify an unsigned storage request is rejected. The interface creates shares with no expiration. Inspect the scheduled invocation and Storage for cleanup. Monitor failures, unexpected traffic and storage or egress costs.
+6. Verify in staging before launch. Share a message with PDF and image files and enter the code in a private window. Check the note preview, individual downloads and ZIP. Turn off downloads and enable uploads, refresh the recipient view, then test again. Close the test share and confirm the code and link stop working. Verify an unsigned storage request is rejected. The interface creates shares with no expiration. Inspect the scheduled invocation and Storage for cleanup. Monitor failures, unexpected traffic and storage or egress costs.
 
 ## Project layout
 
@@ -78,7 +86,8 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 | app/api/route.ts | Authorization, validation, metadata changes and signed file access |
 | app/api/cleanup/route.ts | Authenticated expiry and object cleanup job |
 | components/app.tsx | Navigation, routing, admin-key handling and forms |
-| components/dashboard.tsx | Admin and recipient actions, previews at ?preview=ID, ZIP export |
+| components/dashboard.tsx | Share updates, file management, previews and ZIP export |
+| components/session.tsx | Message history, link sharing, recipient switches and the close confirmation |
 | components/home.tsx, art.tsx, ui/ | Landing page, illustrations and shadcn-style Radix Button |
 | lib/model.ts, lib/store.ts | Shared types, size limits, persistence, permissions helpers and throttling |
 | public/samples/ | Sample documents and images for browser and API tests |
@@ -98,7 +107,8 @@ Tests use PGlite with stand-ins for Supabase storage tables and roles, then run 
 
 - A space holds 100 items including folders, up to 100 MiB total. Files are uploaded sequentially with a 4 MiB limit per request to fit the default [Vercel request size](https://vercel.com/docs/functions/limitations). ZIP export assembles files in the browser and needs sufficient free memory.
 - Allowed formats are PDF, JPEG, PNG, WebP, GIF, UTF-8 TXT and Markdown, DOCX, PPTX, XLSX and ZIP. File signatures and text encoding are checked. Archives are never extracted on the server. This validation cannot detect all malicious content. Before allowing unrestricted public uploads, integrate malware scanning and an abuse-reporting process appropriate to your audience.
-- The admin key is 32 random bytes. Only its SHA-256 digest is persisted in the database. The creator browser keeps the admin key in session storage. Closing the tab can end access to Manage. No admin credential is shown to recipients. Avoid third-party scripts and redact request bodies and recipient codes from logs.
-- Regenerate the code if exposed. The service limits traffic per [Vercel client address](https://vercel.com/docs/headers/request-headers) to 120 API requests per minute and 15 creations per hour. Fifteen failed lookups block subsequent recipient lookups for the remainder of a five-minute window. Shared networks can hit these limits. Configure additional edge controls for distributed abuse.
+- Each share holds up to 200 messages. A message can contain up to 50,000 characters, with a 1,000,000-byte limit on the serialized message history.
+- The admin key is 32 random bytes. Only its SHA-256 digest is persisted in the database. The browser keeps the admin key in session storage. No admin credential is shown to recipients. Avoid third-party scripts and redact request bodies and recipient codes from logs.
+- Close the share if the code is exposed. The service limits traffic per [Vercel client address](https://vercel.com/docs/headers/request-headers) to 120 regular API requests per minute, 1,200 background update checks per minute and 15 creations per hour. Fifteen failed lookups block subsequent recipient lookups for the remainder of a five-minute window. Shared networks can hit these limits. Configure additional edge controls for distributed abuse.
 - Downloads off blocks recipient download and ZIP actions. Previewable files still reach the browser and can be copied. Download counts measure signed download requests, including ZIP entries, regardless of transfer completion. Already issued URLs can remain usable for up to 120 seconds. Cached copies cannot be revoked.
 - Expiration is checked on access. The cleanup job removes expired records and up to 500 unreferenced objects older than one hour per run. Increase cleanup frequency or batch capacity if a backlog develops. Metadata writes check versions and reject conflicting edits. Reload before retrying a conflict.

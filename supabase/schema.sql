@@ -3,7 +3,8 @@ create table public.spaces(
  id uuid primary key, code text unique not null check(code ~ '^[A-Z0-9]{6}$'),
  admin_hash text not null, title text not null, description text not null,
  expires timestamptz, downloads boolean not null, uploads boolean not null,
- items jsonb not null, version int not null
+ items jsonb not null, version int not null,
+ messages jsonb not null default '[]', editing boolean not null default false
 );
 create index on public.spaces(expires);
 create table public.throttles(k text primary key, hits integer not null, until_at timestamptz not null);

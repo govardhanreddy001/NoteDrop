@@ -1,0 +1,15 @@
+.next/
+node_modules/
+.env*
+!.env.example
+.data/
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+
+.vercel/
+/desktop.png
+/phone.png
+playwright-report/
+*.log
+.DS_Store

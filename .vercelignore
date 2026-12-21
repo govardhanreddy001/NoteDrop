@@ -1,0 +1,12 @@
+.env*
+.data
+*.tsbuildinfo
+tests
+supabase
+README.md
+public/samples
+desktop.png
+phone.png
+.next
+node_modules
+docs
